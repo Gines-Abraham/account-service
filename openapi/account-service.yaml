@@ -1,0 +1,327 @@
+openapi: 3.0.3
+info:
+  title: Account Service API
+  description: >-
+    Contrato REST para la gestión de cuentas bancarias y sus movimientos.
+    Los importes monetarios se expresan en PEN.
+  version: 1.0.0
+servers:
+  - url: http://localhost:8082
+    description: Instancia local
+tags:
+  - name: Cuentas
+    description: Creación y consulta de cuentas bancarias
+  - name: Transacciones
+    description: Depósitos y retiros de fondos
+paths:
+  /api/v1/accounts:
+    post:
+      tags:
+        - Cuentas
+      summary: Crear una cuenta
+      description: >-
+        Crea una cuenta con saldo inicial cero, cinco movimientos gratuitos y
+        un coste de movimiento de 2 PEN. Un cliente puede tener como máximo
+        una cuenta SAVINGS y una CURRENT_ACCOUNT. FIXED_TERM no tiene ese límite
+        en la implementación actual.
+      operationId: createAccount
+      parameters:
+        - name: customerId
+          in: query
+          required: true
+          description: Identificador del cliente propietario.
+          schema:
+            type: string
+          example: customer-123
+        - name: type
+          in: query
+          required: true
+          description: Tipo de cuenta que se creará.
+          schema:
+            $ref: '#/components/schemas/AccountType'
+      responses:
+        '201':
+          description: Cuenta creada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+        '400':
+          description: Parámetros ausentes o tipo de cuenta no válido.
+        '500':
+          description: Error interno al crear la cuenta.
+
+  /api/v1/accounts/{id}:
+    get:
+      tags:
+        - Cuentas
+      summary: Obtener una cuenta por su identificador
+      operationId: getAccountById
+      parameters:
+        - $ref: '#/components/parameters/AccountId'
+      responses:
+        '200':
+          description: Cuenta encontrada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+        '404':
+          description: No existe una cuenta con ese identificador.
+        '500':
+          description: Error interno al consultar la cuenta.
+
+  /api/v1/accounts/customer/{customerId}:
+    get:
+      tags:
+        - Cuentas
+      summary: Listar las cuentas de un cliente
+      operationId: getAccountsByCustomer
+      parameters:
+        - name: customerId
+          in: path
+          required: true
+          description: Identificador del cliente.
+          schema:
+            type: string
+          example: customer-123
+      responses:
+        '200':
+          description: Cuentas del cliente; la lista puede estar vacía.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Account'
+        '500':
+          description: Error interno al consultar las cuentas.
+
+  /api/v1/accounts/{id}/movements:
+    get:
+      tags:
+        - Cuentas
+      summary: Listar los movimientos de una cuenta
+      operationId: getAccountMovements
+      parameters:
+        - $ref: '#/components/parameters/AccountId'
+      responses:
+        '200':
+          description: Movimientos ordenados por fecha de operación descendente.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Movement'
+        '500':
+          description: Error interno al consultar los movimientos.
+
+  /api/v1/accounts/{id}/movements/latest:
+    get:
+      tags:
+        - Cuentas
+      summary: Obtener los diez movimientos más recientes
+      operationId: getLatestAccountMovements
+      parameters:
+        - $ref: '#/components/parameters/AccountId'
+      responses:
+        '200':
+          description: Hasta diez movimientos, ordenados por fecha descendente.
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 10
+                items:
+                  $ref: '#/components/schemas/Movement'
+        '500':
+          description: Error interno al consultar los movimientos.
+
+  /api/v1/accounts/transactions/deposit:
+    post:
+      tags:
+        - Transacciones
+      summary: Depositar fondos en una cuenta
+      description: >-
+        Registra un movimiento DEPOSIT y devuelve la cuenta con el saldo
+        actualizado. El importe debe ser mayor que cero.
+      operationId: deposit
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransactionRequest'
+            example:
+              operationId: operation-123
+              accountId: account-123
+              amount: 100.00
+      responses:
+        '200':
+          description: Depósito aplicado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+        '400':
+          description: Solicitud inválida o importe menor que 0.01.
+        '500':
+          description: Cuenta inexistente u otro error interno al procesar el depósito.
+
+  /api/v1/accounts/transactions/withdraw:
+    post:
+      tags:
+        - Transacciones
+      summary: Retirar fondos de una cuenta
+      description: >-
+        Registra un movimiento WITHDRAW y devuelve la cuenta con el saldo
+        actualizado. El importe debe ser mayor que cero y no superar el saldo
+        disponible.
+      operationId: withdraw
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransactionRequest'
+            example:
+              operationId: operation-124
+              accountId: account-123
+              amount: 25.50
+      responses:
+        '200':
+          description: Retiro aplicado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+        '400':
+          description: Solicitud inválida o importe menor que 0.01.
+        '500':
+          description: Saldo insuficiente, cuenta inexistente u otro error interno al procesar el retiro.
+
+components:
+  parameters:
+    AccountId:
+      name: id
+      in: path
+      required: true
+      description: Identificador interno de la cuenta.
+      schema:
+        type: string
+      example: account-123
+  schemas:
+    AccountType:
+      type: string
+      description: Tipo de cuenta bancaria.
+      enum:
+        - SAVINGS
+        - CURRENT_ACCOUNT
+        - FIXED_TERM
+    MovementType:
+      type: string
+      description: Tipo de movimiento registrado.
+      enum:
+        - DEPOSIT
+        - WITHDRAW
+        - TRANSFER_IN
+        - TRANSFER_OUT
+        - CREDIT_PAYMENT
+        - CARD_PAYMENT
+        - YANKI_TRANSFER
+    Account:
+      type: object
+      description: Cuenta bancaria y sus datos de saldo y movimientos gratuitos.
+      properties:
+        id:
+          type: string
+          nullable: true
+          description: Identificador interno asignado por el almacenamiento.
+        customerId:
+          type: string
+        accountNumber:
+          type: string
+          description: Número de cuenta generado al crearla.
+        accountType:
+          $ref: '#/components/schemas/AccountType'
+        balance:
+          type: number
+          format: double
+          description: Saldo de la cuenta en PEN.
+          example: 100.00
+        freeMovements:
+          type: integer
+          format: int32
+          description: Movimientos gratuitos disponibles.
+          example: 5
+        movementCost:
+          type: number
+          format: double
+          description: Coste por movimiento en PEN.
+          example: 2.00
+        version:
+          type: integer
+          format: int64
+          nullable: true
+          description: Versión del documento, si está disponible.
+      required:
+        - customerId
+        - accountNumber
+        - accountType
+        - balance
+        - freeMovements
+        - movementCost
+    TransactionRequest:
+      type: object
+      description: Datos necesarios para efectuar un depósito o retiro.
+      properties:
+        operationId:
+          type: string
+          minLength: 1
+          description: Identificador de la operación.
+        accountId:
+          type: string
+          minLength: 1
+          description: Identificador de la cuenta afectada.
+        amount:
+          type: number
+          format: double
+          minimum: 0.01
+          description: Importe de la operación en PEN.
+          example: 100.00
+      required:
+        - operationId
+        - accountId
+        - amount
+    Movement:
+      type: object
+      description: Movimiento financiero asociado a una cuenta.
+      properties:
+        id:
+          type: string
+          nullable: true
+        operationId:
+          type: string
+        accountId:
+          type: string
+        type:
+          $ref: '#/components/schemas/MovementType'
+        amount:
+          type: number
+          format: double
+          description: Importe del movimiento en PEN.
+        fee:
+          type: number
+          format: double
+          description: Comisión del movimiento en PEN.
+        operationDate:
+          type: string
+          format: date-time
+      required:
+        - operationId
+        - accountId
+        - type
+        - amount
+        - fee
+        - operationDate
